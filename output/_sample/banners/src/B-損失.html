@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>banner</title>
+<!--
+  レスポンシブ広告バナーの土台。1枚のHTMLを render.mjs が各サイズで撮影する。
+  編集するのは (1) :root の色とフォント (2) body内の文言 (3) .visual の中身 の3か所。
+  レイアウトは画面の縦横比で自動的に切り替わる:
+    wide   横長 (1.91:1 など)      … 左に文字、右にビジュアル
+    square 正方形〜4:5              … 上にビジュアル、下に文字
+    tall   縦長 (9:16のみ)          … 上14%・下35%・左右6%のセーフゾーンを空け、その内側に積む
+    strip  帯 (728x90, 320x50 等)  … 1行: ロゴ | 短い見出し(.short) | CTA
+  規則:
+    - 寸法はすべて var(--u) の倍数か % / vw / vh。px を書くと小さいサイズで崩れる。
+    - 見出しは文節ごとに <span class="p"> で包む（文節の途中で折り返させない）。
+    - 帯サイズ用に 12字以内の短い見出しを .short に必ず書く。
+    tower  縦帯 (160x600, 300x600)     … 縦積み、文字を小さく
+-->
+<style>
+  :root {
+    --bg: #fff7e8;          /* 背景 */
+    --bg2: #ffe2b0;         /* 背景グラデーションの相手 */
+    --ink: #1d1a14;         /* 主な文字色 */
+    --sub: #6b5d45;         /* 補助の文字色 */
+    --accent: #d6361f;      /* 強調（数字・下線） */
+    --cta-bg: #1d1a14;      /* CTAボタン */
+    --cta-ink: #ffffff;
+    --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
+    --u: 1vmin;             /* 基準単位。全サイズをこれの倍数で組む */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; }
+  body {
+    font-family: var(--font); color: var(--ink);
+    background: linear-gradient(135deg, var(--bg), var(--bg2));
+    display: grid; grid-template-columns: 1.15fr 1fr; grid-template-areas: "copy visual";
+    font-feature-settings: "palt"; line-height: 1.25; -webkit-font-smoothing: antialiased;
+  }
+  .copy { grid-area: copy; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 3.2); padding: calc(var(--u) * 7); min-width: 0; }
+  .visual { grid-area: visual; position: relative; overflow: hidden; display: grid; place-items: center; }
+  .visual img { width: 100%; height: 100%; object-fit: cover; }
+
+  .logo { font-size: calc(var(--u) * 4.2); font-weight: 700; letter-spacing: .04em; opacity: .95; }
+  .eyebrow { font-size: calc(var(--u) * 4.4); font-weight: 600; color: var(--sub); }
+  .headline { font-size: calc(var(--u) * 10.5); font-weight: 800; line-height: 1.18; letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; }
+  .headline em { font-style: normal; color: var(--accent); }
+  .headline .p { display: inline-block; }   /* 文節。この単位でしか折り返さない */
+  .headline.short { display: none; white-space: nowrap; }
+  .headline .num { font-size: 1.45em; line-height: 1; font-family: "Helvetica Neue", Arial, sans-serif; letter-spacing: -.03em; }
+  .proof { font-size: calc(var(--u) * 4.2); color: var(--sub); font-weight: 500; }
+  .cta {
+    align-self: flex-start; background: var(--cta-bg); color: var(--cta-ink);
+    font-size: calc(var(--u) * 5.2); font-weight: 800; padding: calc(var(--u) * 2.6) calc(var(--u) * 6);
+    border-radius: 999px; white-space: nowrap; box-shadow: 0 calc(var(--u) * .8) calc(var(--u) * 2.4) rgba(0,0,0,.28);
+  }
+  .cta::after { content: " ›"; }
+  .note { font-size: calc(var(--u) * 2.4); color: var(--sub); opacity: .8; }  /* 打消し表示・出典。小さくしすぎない */
+
+  /* ビジュアルが写真でないときの既定の図形（差し替え前提） */
+  .visual .shape { width: 78%; aspect-ratio: 1; border-radius: 28%; background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.35), rgba(255,255,255,.06) 60%); border: calc(var(--u) * .5) solid rgba(255,255,255,.25); display: grid; place-items: center; font-size: calc(var(--u) * 22); font-weight: 800; color: var(--accent); }
+
+  /* ── 実寸の短辺が300px以下（300x250, 336x280, 600x400の縮小表示など）: 補助行を捨てて残りを大きく。
+        <html class="small"> は下のスクリプトが ?w=&h= から付ける ── */
+  .small .eyebrow { display: none; }
+  .small .logo, .small .proof { font-size: calc(var(--u) * 4.6); }
+  .small .note { font-size: calc(var(--u) * 3.4); }
+  .small .copy { gap: calc(var(--u) * 2.4); padding: calc(var(--u) * 5.5); }
+  .small .visual .shape { font-size: calc(var(--u) * 12); }
+  .small .headline { font-size: calc(var(--u) * 9.6); }
+
+  /* ── 3:2 など「やや横長」: 横幅が足りないので見出しを一段小さく ── */
+  @media (max-aspect-ratio: 17/10) and (min-aspect-ratio: 14/10) {
+    .copy { gap: calc(var(--u) * 2.4); padding: calc(var(--u) * 6); }
+    .headline { font-size: calc(var(--u) * 8.4); }
+  }
+  /* ── square: 正方形〜2:3 ── */
+  @media (max-aspect-ratio: 14/10) and (min-aspect-ratio: 60/100) {
+    body { grid-template-columns: 1fr; grid-template-rows: minmax(30vh, 1fr) auto; grid-template-areas: "visual" "copy"; }
+    .copy { padding: calc(var(--u) * 6) calc(var(--u) * 7) calc(var(--u) * 7); gap: calc(var(--u) * 2.6); }
+    .headline { font-size: calc(var(--u) * 9.4); }
+    .visual .shape { width: auto; height: 76%; }
+  }
+  /* ── tall: 9:16。上14%・下35%・左右6%は媒体UIに隠れる（Meta公式値）。背景は全面、文字とロゴは内側だけ ── */
+  @media (max-aspect-ratio: 60/100) and (min-aspect-ratio: 53/100) {
+    body { grid-template-columns: 1fr; grid-template-rows: 14vh minmax(10vh, 1fr) auto 35vh; grid-template-areas: "." "visual" "copy" "."; }
+    .copy { padding: calc(var(--u) * 2) calc(var(--u) * 8) 0; gap: calc(var(--u) * 2.2); justify-content: flex-end; }
+    .headline { font-size: calc(var(--u) * 8.8); }
+    .eyebrow, .proof { font-size: calc(var(--u) * 4.2); }
+    .cta { font-size: calc(var(--u) * 5); }
+    .note { font-size: calc(var(--u) * 2.8); }
+    .visual .shape { width: auto; height: 80%; font-size: calc(var(--u) * 14); }
+  }
+  /* ── tower: 160x600 など ── */
+  @media (max-aspect-ratio: 53/100) {
+    :root { --u: 1vw; }
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "visual" "copy"; }
+    .visual { height: 30vh; }
+    .copy { padding: calc(var(--u) * 8); gap: calc(var(--u) * 6); justify-content: flex-start; }
+    .logo { font-size: calc(var(--u) * 9); }
+    .eyebrow, .proof { font-size: calc(var(--u) * 8.5); }
+    .headline { font-size: calc(var(--u) * 14); }
+    .visual .shape { width: auto; height: 70%; }
+    .cta { font-size: calc(var(--u) * 9.5); align-self: stretch; text-align: center; padding: calc(var(--u) * 5) 0; margin-top: auto; }
+    .note { font-size: calc(var(--u) * 6); }
+  }
+  /* ── 300x600 など「太めの縦帯」: 幅に対して高さが足りないので全体を小さく ── */
+  @media (max-aspect-ratio: 53/100) and (min-aspect-ratio: 40/100) {
+    .visual { height: 26vh; }
+    .copy { padding: calc(var(--u) * 7); gap: calc(var(--u) * 4); }
+    .logo { font-size: calc(var(--u) * 6); }
+    .eyebrow, .proof { font-size: calc(var(--u) * 5.6); }
+    .headline { font-size: calc(var(--u) * 11.5); }
+    .cta { font-size: calc(var(--u) * 7); padding: calc(var(--u) * 4) 0; }
+    .note { font-size: calc(var(--u) * 3.6); }
+  }
+  /* ── strip: 728x90, 320x50, 320x100, 970x250 ── */
+  @media (min-aspect-ratio: 3/1) {
+    :root { --u: 1vh; }
+    body { grid-template-columns: 1fr; grid-template-areas: "copy"; }
+    .visual, .eyebrow, .proof, .note { display: none; }
+    .copy { flex-direction: row; align-items: center; justify-content: space-between; gap: calc(var(--u) * 14); padding: 0 calc(var(--u) * 22); }
+    .logo { font-size: calc(var(--u) * 24); flex: none; }
+    .headline { display: none; }
+    .headline.short { display: block; font-size: calc(var(--u) * 34); flex: none; margin: 0 auto; }
+    .cta { font-size: calc(var(--u) * 24); padding: calc(var(--u) * 13) calc(var(--u) * 24); align-self: center; flex: none; }
+  }
+  /* 970x250 のような「低めの横長」は帯でも補助行を戻す */
+  @media (min-aspect-ratio: 3/1) and (max-aspect-ratio: 5/1) {
+    .copy { gap: calc(var(--u) * 6); padding: 0 calc(var(--u) * 10); }
+    .logo { font-size: calc(var(--u) * 11); }
+    .headline.short { font-size: calc(var(--u) * 20); }
+    .cta { font-size: calc(var(--u) * 11); padding: calc(var(--u) * 6) calc(var(--u) * 11); }
+  }
+  .visual .clock { width: 66%; aspect-ratio: 1; border-radius: 50%; border: calc(var(--u)*2.2) solid var(--ink); position: relative; background: conic-gradient(var(--accent) 0 25%, #fff 25% 100%); }
+  .clock i, .clock b { position: absolute; left: 50%; bottom: 50%; background: var(--ink); transform-origin: bottom center; border-radius: 99px; }
+  .clock i { width: 5%; height: 38%; margin-left: -2.5%; } .clock b { width: 5%; height: 30%; margin-left: -2.5%; transform: rotate(90deg); }
+  @media (max-aspect-ratio: 14/10) { .visual .clock { width: auto; height: 76%; } }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="logo">ミホン請求</div>
+    <div class="eyebrow">ひとり経理のみなさんへ</div>
+    <h1 class="headline"><span class="p">月末の<em><span class="num">3</span>時間</em>、</span><br><span class="p">捨てて</span><span class="p">いませんか</span></h1>
+    <div class="headline short">月末<em><span class="num">3</span>時間</em>を削減</div>
+    <div class="proof">転記・確認・送付を自動に</div>
+    <div class="cta">無料で診断</div>
+  </div>
+  <div class="visual">
+    <div class="clock"><i></i><b></b></div>
+  </div>
+  <script>
+  { const q = new URLSearchParams(location.search), w = Number(q.get('w')), h = Number(q.get('h'));
+    if (w && h && Math.min(w, h) <= 300 && w / h < 3 && w / h > 0.53) document.documentElement.classList.add('small'); }
+  </script>
+  <script>
+  // 自動フィット＋自動レイアウト検査。render.mjs が結果(data-issues)を読んで ✗/⚠ を出す。消さないこと。
+  addEventListener('load', async () => {
+    await document.fonts.ready;
+    const W = innerWidth, H = innerHeight, r = W / H, out = [];
+    const realW = Number(new URLSearchParams(location.search).get('w')) || W;
+    const k = realW / W;                                   // 縮小率（小サイズは拡大して撮るため）
+    const tall = r < 0.6 && r >= 0.53;                     // 9:16（ストーリーズ/リール/TikTok/ショート）
+    const safe = tall ? { t: H * .14, b: H * .65, l: W * .06, r: W * .94 } : { t: 0, b: H, l: 0, r: W };
+    const copy = document.querySelector('.copy');
+    const shown = () => [...copy.children].filter((e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width);
+    const box = () => { const c = copy.getBoundingClientRect(), s = getComputedStyle(copy);   // .copy の余白の内側
+      return { l: Math.max(c.left, 0) + parseFloat(s.paddingLeft), r: Math.min(c.right, W) - parseFloat(s.paddingRight), t: Math.max(c.top, 0) + parseFloat(s.paddingTop), b: Math.min(c.bottom, H) - parseFloat(s.paddingBottom) }; };
+    const outside = (b) => { const c = box();
+      return b.left < Math.max(safe.l, c.l) - 1 || b.right > Math.min(safe.r, c.r) + 1 || b.top < Math.max(safe.t, c.t) - 1 || b.bottom > Math.min(safe.b, c.b) + 1; };
+    const overflowing = () => shown().some((e) => outside(e.getBoundingClientRect()));
+
+    // 1) 文言が長くて収まらないときは、文字まわりを最大40%まで段階的に縮める
+    const probe = document.createElement('i'); probe.style.cssText = 'position:absolute;visibility:hidden;width:calc(var(--u) * 100)';
+    copy.appendChild(probe); const u0 = probe.getBoundingClientRect().width / 100; probe.remove();
+    let fit = 1;
+    while (overflowing() && fit > 0.6) { fit -= 0.04; copy.style.setProperty('--u', u0 * fit + 'px'); }
+    if (fit < 0.8) out.push(`注意 文言が長く、文字を${Math.round(fit * 100)}%に縮めて収めた。文言を短くする`);
+
+    // 2) 検査
+    const els = shown();
+    for (const el of els) {
+      const cs = getComputedStyle(el), b = el.getBoundingClientRect(), name = el.className.split(' ').pop();
+      if (outside(b)) out.push(`NG ${name}: ${tall ? 'セーフゾーン' : '余白'}からはみ出し`);
+      const px = parseFloat(cs.fontSize) * k, min = name === 'note' ? 8 : 10;
+      if (px < min) out.push(`注意 ${name}: 実寸${px.toFixed(1)}px（${min}px未満は読めない。削るか大きく）`);
+    }
+    const rects = els.map((e) => e.getBoundingClientRect());
+    for (let n = 1; n < rects.length; n++) {
+      const a = rects[n - 1], b = rects[n];
+      if (r < 3 ? b.top < a.bottom - 1 : b.left < a.right - 1) { out.push('NG 要素どうしが重なっている'); break; }
+    }
+    document.documentElement.dataset.issues = out.join(' | ') || 'ok';
+  });
+  </script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+.env
+node_modules/
+.DS_Store
+.venv/
+.work/
+
+# 案件の成果物・ブリーフ・好みは顧客情報を含むので公開しない（サンプルとテンプレートだけ載せる）
+output/*
+!output/_sample/
+briefs/*
+!briefs/_template.md
+prefs/*
+!prefs/_template.json
+
+# サンプルの撮影素材と編集版はmacOSの読み上げ音声を含むので載せない（手元にだけ置く）
+output/_sample/assets/raw/
+output/_sample/video/UGC-*.mp4
+
+# Premiere用XMLはこのMacの絶対パスを含み、書き出すたびに作り直すので載せない
+output/**/*.xml

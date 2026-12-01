@@ -1,0 +1,26 @@
+{
+  "name": "A-UGC-15s",
+  "prefs": "../../../../prefs/_template.json",
+  "format": "vertical",
+  "sources": {
+    "A": "../../assets/raw/take1.mp4",
+    "END": "../A-15s_1080x1920.mp4"
+  },
+  "reframe": "crop",
+  "tighten": 0.5,
+  "ranges": [
+    { "src": "A", "start": 3.10, "end": 7.24, "beat": "フック", "cx": 0.37 },
+    { "src": "A", "start": 13.37, "end": 17.92, "beat": "解決", "cx": 0.37, "zoom": 1.1 },
+    { "src": "A", "start": 18.91, "end": 22.40, "beat": "CTA", "cx": 0.37 },
+    { "src": "END", "start": 12.6, "end": 15.0, "beat": "エンドカード", "captions": false }
+  ],
+  "captions": { "style": "bold", "replace": { "請求書作り": "請求書づくり" } },
+  "texts": [
+    { "text": "経理ひとりの会社へ", "start": 0, "end": 3.2, "at": "top", "bg": "#0B2545", "size": 1.0 }
+  ],
+  "overlays": [
+    { "image": "../../assets/logo.png", "x": "6%", "y": "15%", "w": "30%", "align": "right", "start": 3.2, "end": -2.4 }
+  ],
+  "se": [ { "file": "../../assets/se/pop.wav", "at": 0.0, "gain_db": -10 } ],
+  "bgm": { "file": "../../assets/bgm/track.mp3", "gain_db": -20 }
+}

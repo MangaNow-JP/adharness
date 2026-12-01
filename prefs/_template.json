@@ -1,0 +1,21 @@
+{
+  "_notes": [
+    "ブランド・チャンネルごとの編集の好み。複製して prefs/<ブランド名>.json にし、edit.json の \"prefs\" で指す。",
+    "edit は edit.json の既定値になる（edit.json に書いた値が優先）。",
+    "数値にできない好みはこの _notes に1行ずつ書く。Claudeは edit.json を書く前にこれを読む。例: テロップに絵文字を使わない／社長の名前は「高橋」でなく「髙橋」"
+  ],
+  "edit": {
+    "pad": [0.06, 0.1],
+    "tighten": 0.5,
+    "zoom": { "auto": "alternate", "amount": 1.1 },
+    "captions": {
+      "style": "bold",
+      "color": "#FFFFFF",
+      "accent": "#FFE14D",
+      "outline": "#000000",
+      "replace": {}
+    },
+    "audio": { "loudness": -14, "true_peak": -1, "denoise": false }
+  },
+  "vocab": ""
+}

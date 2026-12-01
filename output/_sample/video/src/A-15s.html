@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>video ad</title>
+<!--
+  コードで作る動画広告の土台（モーショングラフィックス型）。render-video.mjs が1フレームずつ時刻を固定して撮影し、MP4にする。
+  ブラウザで直接開くとそのまま再生される（クリックで一時停止、?t=3.2 でその時刻の静止画）。
+
+  書き方:
+    - <section class="scene" data-dur="秒"> を上から順に並べる。開始時刻は自動で積み上がる。
+    - 動きは CSS アニメーションで書く。時刻は「そのシーンの開始からの秒」。.in-up などの部品に style="--d:.4s" で遅延を付ける。
+    - シーンの外（.brand など）に置いた要素は全編に出る。そのアニメーションは動画全体の時刻で動く。
+    - 数字のカウントアップ: <span data-count="1200" data-count-dur="1.2">0</span>
+    - 寸法は var(--u) の倍数か % / vw / vh。px は書かない（サイズ展開で崩れる）。
+    - JSのタイマー（setTimeout / setInterval / requestAnimationFrame）で動かさない。書き出しに反映されない。
+    - 文字・ロゴは .safe の中に置く。9:16 では上14%・下35%・左右6%（媒体UIに隠れる範囲）を自動で避ける。
+-->
+<style>
+  :root {
+    --bg: #0f2a4a; --bg2: #1c4f8a; --ink: #fff; --sub: #cfe0f5; --accent: #ffd23f;
+    --cta-bg: #ff7a00; --cta-ink: #fff;
+    --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
+    --u: 1vmin;
+    --safe-t: 14vh; --safe-b: 35vh; --safe-x: 6vw;       /* 9:16 の既定 */
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  @media (min-aspect-ratio: 7/10) { :root { --safe-t: 6vh; --safe-b: 8vh; --safe-x: 6vw; } }      /* 4:5, 1:1 */
+  @media (min-aspect-ratio: 14/10) { :root { --safe-t: 7vh; --safe-b: 9vh; --safe-x: 6vw; } }     /* 16:9 */
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: #000; }
+  body { font-family: var(--font); color: var(--ink); font-feature-settings: "palt"; line-height: 1.25; -webkit-font-smoothing: antialiased; }
+  .stage { position: absolute; inset: 0; background: linear-gradient(160deg, var(--bg), var(--bg2)); overflow: hidden; }
+
+  .scene { position: absolute; inset: 0; visibility: hidden; }
+  .scene.on { visibility: visible; }
+  .scene *, .brand { animation-fill-mode: both !important; }
+  .safe { position: absolute; top: var(--safe-t); bottom: var(--safe-b); left: var(--safe-x); right: var(--safe-x);
+          padding-top: calc(var(--u) * 10);   /* 左上の .brand と重ならないための空き */
+          display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 4); }
+  .safe.top { justify-content: flex-start; } .safe.bottom { justify-content: flex-end; } .safe.center { align-items: center; text-align: center; }
+  .bleed { position: absolute; inset: 0; }                 /* 背景用。全面に敷く。文字は置かない */
+  .bleed img, .bleed video { width: 100%; height: 100%; object-fit: cover; }
+
+  /* 文字の部品 */
+  .telop { font-size: calc(var(--u) * 11); font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
+  .telop.xl { font-size: calc(var(--u) * 15); }
+  .telop em, .lead em { font-style: normal; color: var(--accent); }
+  .p { display: inline-block; }                             /* 文節。この単位でしか折り返さない */
+  .lead { font-size: calc(var(--u) * 6); font-weight: 600; color: var(--sub); }
+  .num { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 1.5em; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .note { font-size: calc(var(--u) * 3.2); color: var(--sub); opacity: .85; }   /* 打消し・出典。強調と同じ画面に、読み切れる時間出す */
+  .cta { align-self: flex-start; background: var(--cta-bg); color: var(--cta-ink); font-size: calc(var(--u) * 6.4); font-weight: 800;
+         padding: calc(var(--u) * 3.2) calc(var(--u) * 8); border-radius: 999px; white-space: nowrap; box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(0,0,0,.3); }
+  .safe.center .cta { align-self: center; }
+  .card { background: rgba(255,255,255,.1); border: calc(var(--u) * .3) solid rgba(255,255,255,.22); border-radius: calc(var(--u) * 4); padding: calc(var(--u) * 5); }
+  .strike { text-decoration: line-through; text-decoration-thickness: .08em; opacity: .6; }
+
+  /* 全編に出すブランド表示（ABCDのB: 冒頭から最後まで） */
+  .brand { position: absolute; top: calc(var(--safe-t) + var(--u) * 1); left: var(--safe-x); font-size: calc(var(--u) * 4.4); font-weight: 800; letter-spacing: .04em; z-index: 5; }
+
+  /* 動きの部品。style="--d:.3s" で遅延 */
+  .in-up   { animation: in-up .55s var(--ease) var(--d, 0s); }
+  .in-down { animation: in-down .55s var(--ease) var(--d, 0s); }
+  .in-left { animation: in-left .55s var(--ease) var(--d, 0s); }
+  .in-fade { animation: in-fade .5s ease-out var(--d, 0s); }
+  .in-pop  { animation: in-pop .5s cubic-bezier(.3, 1.6, .5, 1) var(--d, 0s); }
+  .in-wipe { animation: in-wipe .6s var(--ease) var(--d, 0s); }
+  .pulse   { animation: pulse 1.2s ease-in-out var(--d, 0s) infinite; }
+  .zoom-bg { animation: zoom-bg 6s linear; }               /* 背景をゆっくり寄せる（静止画に動きを足す） */
+  .out-fade { animation: out-fade .3s ease-in var(--d, 0s); }  /* --d にシーン尺-0.3秒を入れると最後に消える */
+  @keyframes in-up   { from { opacity: 0; transform: translateY(calc(var(--u) * 6)); } }
+  @keyframes in-down { from { opacity: 0; transform: translateY(calc(var(--u) * -6)); } }
+  @keyframes in-left { from { opacity: 0; transform: translateX(calc(var(--u) * -8)); } }
+  @keyframes in-fade { from { opacity: 0; } }
+  @keyframes in-pop  { from { opacity: 0; transform: scale(.6); } }
+  @keyframes in-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes pulse   { 50% { transform: scale(1.06); } }
+  @keyframes zoom-bg { from { transform: scale(1); } to { transform: scale(1.12); } }
+  @keyframes out-fade { to { opacity: 0; } }
+
+  /* 16:9 は横に広いので文字を少し小さく、中央寄せ幅を制限 */
+  @media (min-aspect-ratio: 14/10) { .telop { font-size: calc(var(--u) * 10); } .telop.xl { font-size: calc(var(--u) * 14); } .safe { max-width: none; } }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="brand in-fade">ミホン請求</div>
+
+  <section class="scene" data-dur="3">
+    <div class="safe">
+      <div class="lead in-fade">ひとり経理のみなさんへ</div>
+      <div class="telop in-up" style="--d:.15s"><span class="p">月末の</span><span class="p"><em><span class="num">3</span>時間</em>、</span><br><span class="p">捨てて</span><span class="p">いませんか</span></div>
+    </div>
+  </section>
+
+  <section class="scene" data-dur="3">
+    <div class="safe">
+      <div class="lead in-fade">請求書づくりの手作業</div>
+      <div class="telop in-left" style="--d:.2s"><span class="strike">転記</span></div>
+      <div class="telop in-left" style="--d:.7s"><span class="strike">確認</span></div>
+      <div class="telop in-left" style="--d:1.2s"><span class="strike">送付</span></div>
+    </div>
+  </section>
+
+  <section class="scene" data-dur="4">
+    <div class="safe">
+      <div class="telop in-up"><span class="p">見積書から</span><br><span class="p"><em>ワンクリック</em>で</span><span class="p">請求書</span></div>
+      <div class="card in-up" style="--d:.6s"><div class="lead">月末の作業が <em><span class="num" data-count="5" data-count-dur=".8" data-count-delay=".8">0</span>分</em> に</div></div>
+    </div>
+  </section>
+
+  <section class="scene" data-dur="2.5">
+    <div class="safe center">
+      <div class="telop xl in-pop"><span class="p"><em><span class="num" data-count="1200" data-count-dur="0.9">0</span>社</em></span><span class="p">が導入</span></div>
+      <div class="note in-fade" style="--d:.2s">※2026年9月時点・自社集計（仮の数字）</div>
+    </div>
+  </section>
+
+  <section class="scene" data-dur="2.5">
+    <div class="safe center">
+      <div class="telop in-up">まずは無料で</div>
+      <div class="cta in-pop pulse" style="--d:.3s">30日間試す ›</div>
+      <div class="lead in-fade" style="--d:.5s">ミホン請求</div>
+    </div>
+  </section>
+</div>
+
+<script>
+// ── ランタイム（消さない・書き換えない）: シーンの切替と、時刻を固定したアニメーション制御 ──
+(() => {
+  const scenes = [...document.querySelectorAll('.scene')];
+  let acc = 0;
+  for (const s of scenes) { s._start = acc; s._dur = Number(s.dataset.dur) || 1; acc += s._dur; }
+  const duration = acc;
+  const counters = [...document.querySelectorAll('[data-count]')];
+  function seek(t) {
+    t = Math.max(0, Math.min(t, duration - 1e-4));
+    for (const s of scenes) s.classList.toggle('on', t >= s._start && t < s._start + s._dur);
+    for (const a of document.getAnimations()) {
+      const sc = a.effect?.target?.closest?.('.scene');
+      const local = sc ? t - sc._start : t;
+      a.pause(); a.currentTime = Math.max(0, local * 1000);
+    }
+    for (const el of counters) {
+      const sc = el.closest('.scene'), local = t - (sc ? sc._start : 0);
+      const delay = Number(el.dataset.countDelay) || 0, dur = Number(el.dataset.countDur) || 1;
+      const p = Math.max(0, Math.min(1, (local - delay) / dur)), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(Number(el.dataset.count) * e).toLocaleString('ja-JP');
+    }
+  }
+  window.__adv = { duration, seek, scenes: scenes.map((s) => ({ start: s._start, dur: s._dur })) };
+  const q = new URLSearchParams(location.search);
+  if (window.__ADV_RENDER) { seek(0); return; }
+  if (q.has('t')) { addEventListener('load', () => seek(Number(q.get('t')))); return; }
+  let t0 = performance.now(), paused = false, at = 0;
+  addEventListener('click', () => { paused = !paused; t0 = performance.now() - at * 1000; });
+  (function loop(now) { if (!paused) { at = ((now - t0) / 1000) % duration; seek(at); } requestAnimationFrame(loop); })(t0);
+})();
+</script>
+</body>
+</html>

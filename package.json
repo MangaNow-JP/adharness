@@ -1,0 +1,11 @@
+{
+  "name": "ad-harness",
+  "private": true,
+  "type": "module",
+  "description": "広告制作ハーネス。動画の書き出し(ad-video)と撮影素材の編集(ad-video-edit)がこの依存を使う。バナーと文字数チェックは依存なし。文字起こしは .venv の mlx-whisper。",
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "kuromoji": "^0.1.2",
+    "puppeteer-core": "^24.0.0"
+  }
+}
